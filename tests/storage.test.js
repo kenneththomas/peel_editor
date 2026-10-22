@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createGeneration } from '../src/services/generation.js'
-import { getSavedImages, saveImage, updateImage, deleteImage, restoreImage, getImageCount, saveGeneration, completeGeneration, getGenerations } from '../src/services/gallery.js'
+import { createUploadedOutfit } from '../src/services/workflow.js'
+import { getSavedImages, saveImage, updateImage, deleteImage, restoreImage, getImageCount, saveGeneration, completeGeneration, getGenerations, saveWorkflow, getWorkflow, savePoseSet, getPoseSets } from '../src/services/gallery.js'
 
 const values = new Map()
 globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) }
@@ -62,4 +63,21 @@ test('library upgrades preserve old images, merge legacy storage, and persist ge
   await restoreImage(saved)
   assert.equal(await getImageCount(), 3)
   assert.equal((await getSavedImages()).find(record => record.id === saved.id).favorite, true)
+  const workflow = { id: 'pose-workflow', references: [{ preview: image }], selectedId: generation.id, poses: [{ id: 'seated', count: 3, prompt: 'Seated' }] }
+  await saveWorkflow(workflow)
+  assert.deepEqual(await getWorkflow(), workflow)
+  assert.equal((await getGenerations())[0].id, generation.id)
+  assert.equal(await getImageCount(), 3)
+  const poseSet = { id: 'set-one', name: 'Lookbook', timestamp: '2026-10-22T12:00:00.000Z', poses: [{ name: 'Seated', prompt: 'Seated', count: 3, enabled: true }] }
+  await savePoseSet(poseSet)
+  assert.deepEqual(await getPoseSets(), [poseSet])
+  await savePoseSet({ ...poseSet, name: 'Updated lookbook' })
+  assert.equal((await getPoseSets()).length, 1)
+  assert.equal((await getPoseSets())[0].name, 'Updated lookbook')
+  const outfit = createUploadedOutfit({ name: 'outfit.png', type: 'image/png' }, image)
+  await saveWorkflow({ ...workflow, importedOutfits: [outfit], selectedId: outfit.id })
+  const restoredWorkflow = await getWorkflow()
+  assert.equal(restoredWorkflow.selectedId, outfit.id)
+  assert.deepEqual(restoredWorkflow.importedOutfits[0], outfit)
+  assert.equal((await getGenerations()).length, 1)
 })

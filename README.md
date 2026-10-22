@@ -7,6 +7,7 @@ A modern web UI frontend for image generation through OpenRouter, specializing i
 Peel has a two-column creation workspace with a large image canvas, compact generation controls, and connection settings behind the header's Settings button. A shared dark theme uses a warm accent across Create, Library, Feed, and Video.
 
 - **Generation history** saves each submitted prompt, model, seed, and reference images before generation starts. Successful results are downloaded into IndexedDB as image blobs. History includes failed, cancelled, and interrupted runs; restore inputs to retry a run or use its image as a reference.
+- **Workflow** is a separate tab for reference → outfit → poses. Upload the original person references, generate outfit candidates, and choose **Use for poses** on a result. Add pose prompts with 1–4 images each, then run one pose or all checked poses. Each pose uses the chosen outfit image. Changing the choice flags older results without rerunning them. **Generate another** and **Retry unsuccessful** reuse the attempt’s original inputs; the Run buttons use the current prompt, settings, and chosen reference. The chain saves automatically in this browser, runs at most two requests at once, and continues when switching tabs. Earlier attempts remain available for preview, download, or saving to Library.
 - **Library** supports titles, collections, comma-separated tags, favorites, search, sorting, multi-image import, and undo for the most recent removal. Saving a generation again updates the same library asset while preserving its organization.
 - **Local storage** keeps images and history in this browser. Clearing browser site data removes them. Existing IndexedDB images and legacy localStorage images are preserved during upgrade. If a provider URL cannot be downloaded, the canvas remains usable and shows a warning to download the image manually.
 - **Video backend** requires explicit allowed folders and an access token. See [backend setup](README_BACKEND.md).
@@ -14,6 +15,10 @@ Peel has a two-column creation workspace with a large image canvas, compact gene
 Run `npm test` for file-access restrictions, generation snapshots, storage migration, and library persistence checks. Run `npm run build` to verify the production bundle.
 
 ## Features
+
+In **Workflow → Pose sets**, save a named set of pose prompts, image counts, and checked states. Choose a saved set and **Load poses** to reuse it with the current outfit; loading replaces the pose list and offers **Undo load**. **Update saved set** stores edits to an existing set. Pose sets are stored locally in this browser and do not include generated images or outfit references.
+
+Already have an outfit image? In Workflow, choose **Upload outfit image** to add it alongside generated outfits and select it for poses immediately. Uploads save locally, remain selectable after reload, and do not require an API key or a base generation.
 
 - 🎨 **Image Upload**: Drag & drop, paste from clipboard, or click to upload images
 - 📝 **JSON Prompt Editor**: Syntax-highlighted JSON editor with real-time validation

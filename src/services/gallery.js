@@ -3,9 +3,9 @@ let connection
 
 function database() {
   if (!connection) connection = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2)
+    const request = indexedDB.open(DB_NAME, 4)
     request.onupgradeneeded = () => {
-      for (const name of ['images', 'generations']) {
+      for (const name of ['images', 'generations', 'workflows', 'poseSets']) {
         if (!request.result.objectStoreNames.contains(name)) {
           const store = request.result.createObjectStore(name, { keyPath: 'id' })
           store.createIndex('timestamp', 'timestamp')
@@ -125,6 +125,13 @@ export async function clearGallery() { await migrate(); return transact('images'
 export async function restoreImage(record) { return transact('images', 'readwrite', store => store.put(record)) }
 export async function getImageCount() { await migrate(); return transact('images', 'readonly', store => store.count()) }
 export async function saveGeneration(record) { return transact('generations', 'readwrite', store => store.put(record)) }
+export async function getWorkflow() { return transact('workflows', 'readonly', store => store.get('pose-workflow')) }
+export async function saveWorkflow(workflow) { return transact('workflows', 'readwrite', store => store.put(workflow)) }
+export async function getPoseSets() {
+  const records = await transact('poseSets', 'readonly', store => store.getAll())
+  return records.sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+}
+export async function savePoseSet(record) { return transact('poseSets', 'readwrite', store => store.put(record)) }
 export async function completeGeneration(record, image) {
   const blob = await imageBlob(image)
   const completed = { ...record, status: 'completed', blob, completedAt: new Date().toISOString() }

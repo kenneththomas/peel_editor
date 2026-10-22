@@ -10,6 +10,7 @@ import PostModal from './components/PostModal'
 import VideoEditor from './components/VideoEditor'
 import Dialog from './components/Dialog'
 import GenerationHistory from './components/GenerationHistory'
+import PoseWorkflow from './components/PoseWorkflow'
 import { generateImage } from './services/api'
 import { saveImage, getImageCount, getGenerations, saveGeneration, completeGeneration } from './services/gallery'
 import { createGeneration, parsePrompt, createGenerationBatch, generationGroup, MAX_GENERATIONS } from './services/generation'
@@ -18,7 +19,7 @@ import './App.css'
 import './studio.css'
 
 const DEFAULT_SETTINGS = { seed: null, model: import.meta.env.VITE_OPENROUTER_MODEL || 'bytedance-seed/seedream-5-0-flash' }
-const views = ['generator', 'gallery', 'feed', 'video-editor']
+const views = ['generator', 'workflow', 'gallery', 'feed', 'video-editor']
 const readView = () => views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'generator'
 function storedSettings() {
   try {
@@ -30,6 +31,7 @@ function storedSettings() {
 function App() {
   const [currentView, setCurrentView] = useState(readView)
   const [videoVisited, setVideoVisited] = useState(readView() === 'video-editor')
+  const [workflowVisited, setWorkflowVisited] = useState(readView() === 'workflow')
   const [profileUsername, setProfileUsername] = useState(null)
   const [uploadedImages, setUploadedImages] = useState([])
   const [prompt, setPrompt] = useState('')
@@ -54,6 +56,7 @@ function App() {
 
   useEffect(() => {
     if (currentView === 'video-editor') setVideoVisited(true)
+    if (currentView === 'workflow') setWorkflowVisited(true)
   }, [currentView])
   useEffect(() => {
     const change = () => { setCurrentView(readView()); setProfileUsername(null) }
@@ -197,7 +200,7 @@ function App() {
     <div className="app-container">
       <nav className="navigation-tabs" aria-label="Workspace">
         {views.map((view, index) => <button key={view} className={`nav-tab ${currentView === view ? 'active' : ''}`} aria-current={currentView === view ? 'page' : undefined} onClick={() => navigate(view)}>
-          {['Create', 'Library', 'Feed', 'Video'][index]}{view === 'gallery' && galleryCount > 0 && <span className="nav-count">{galleryCount}</span>}{view === 'feed' && postCount > 0 && <span className="nav-count">{postCount}</span>}
+          {['Create', 'Workflow', 'Library', 'Feed', 'Video'][index]}{view === 'gallery' && galleryCount > 0 && <span className="nav-count">{galleryCount}</span>}{view === 'feed' && postCount > 0 && <span className="nav-count">{postCount}</span>}
         </button>)}
       </nav>
       {error && <div className="error-message" role="alert">{error}<button aria-label="Dismiss error" onClick={() => setError(null)}>×</button></div>}
@@ -221,6 +224,7 @@ function App() {
       {currentView === 'gallery' && <Gallery onImport={handleImportImage} onNewPost={setSelectedImageForPost} refreshTrigger={libraryVersion} onChange={() => setLibraryVersion(version => version + 1)} />}
       {currentView === 'feed' && <Feed onUsernameClick={username => { setProfileUsername(username); setCurrentView('profile') }} refreshTrigger={libraryVersion} />}
       {currentView === 'profile' && <Profile username={profileUsername} onBack={() => navigate('feed')} />}
+      <div hidden={currentView !== 'workflow'}>{workflowVisited && <PoseWorkflow active={currentView === 'workflow'} apiKey={apiKey} apiUrl={apiUrl} settings={settings} onSettings={setSettings} history={history} onRecord={recordHistory} onConnect={() => setShowSettings(true)} onLibraryChange={() => setLibraryVersion(version => version + 1)} />}</div>
       <div hidden={currentView !== 'video-editor'}>{videoVisited && <VideoEditor />}</div>
       {selectedImageForPost && <PostModal image={selectedImageForPost} onClose={() => setSelectedImageForPost(null)} onCreatePost={handleCreatePost} />}
     </div>

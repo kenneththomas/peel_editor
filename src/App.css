@@ -5,7 +5,7 @@
 .app-header h1 { font-size: 26px; letter-spacing: -1px; font-weight: 650; }
 .subtitle { color: var(--muted); font-size: 12px; border-left: 1px solid var(--border); padding-left: 16px; margin-left: 8px; }
 .app-container { max-width: 1660px; margin: auto; }
-.navigation-tabs { display: flex; gap: 6px; padding: 22px 0; }
+.navigation-tabs { display: flex; gap: 6px; padding: 22px 0; overflow-x: auto; }
 .nav-tab { padding: 10px 20px; color: var(--muted); border: 1px solid transparent; background: transparent; border-radius: 9px; cursor: pointer; font-size: 14px; font-weight: 550; display: flex; align-items: center; gap: 8px; }
 .nav-tab:hover { color: var(--text); background: var(--surface); }
 .nav-tab.active { background: var(--surface-raised); border-color: var(--border); color: var(--accent); }
