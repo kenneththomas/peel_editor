@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { imageFilename } from '../services/imageFilename'
 import './ImageDisplay.css'
 
 function ImageDisplay({ generatedImage, loading, generation, onSave, onImport, onRestore, generations = [], onSelect, onGenerateAdditional, canGenerateAdditional }) {
@@ -38,7 +39,7 @@ function ImageDisplay({ generatedImage, loading, generation, onSave, onImport, o
       <button onClick={onGenerateAdditional} disabled={!canGenerateAdditional} title="Generate another image using this prompt’s original inputs">{generations.length >= 4 ? '4 generation limit reached' : 'Generate another'}</button>
       {url && <button onClick={onImport}>Use as reference</button>}
       <button onClick={onRestore}>Restore inputs</button>
-      {url && <a href={url} download={`peel-${generation?.id || 'image'}.png`} className="download-button">Download</a>}
+      {url && <a href={url} download={imageFilename(generation)} className="download-button">Download</a>}
     </div>}
   </div>
 }

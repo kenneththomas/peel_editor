@@ -4,6 +4,7 @@ import SettingsPanel from './SettingsPanel'
 import Dialog from './Dialog'
 import { generateImage } from '../services/api'
 import { parsePrompt } from '../services/generation'
+import { imageFilename } from '../services/imageFilename'
 import { blobToDataUrl, completeGeneration, getWorkflow, saveWorkflow, saveGeneration, saveImage, getPoseSets, savePoseSet } from '../services/gallery'
 import { WORKFLOW_ID, newWorkflow, newPose, createWorkflowAttempts, retryWorkflowAttempt, createPoseSet, loadPoseSet, createUploadedOutfit } from '../services/workflow'
 import './PoseWorkflow.css'
@@ -176,7 +177,7 @@ export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSetti
   }
   async function save(record) {
     try {
-      await saveImage(record.result, { generationId: record.id, prompt: record.prompt, settings: record.settings, references: record.references, title: record.stepName })
+      await saveImage(record.result, { generationId: record.id, prompt: record.prompt, settings: record.settings, references: record.references, title: record.stepName, timestamp: record.timestamp })
       onLibraryChange(); setNotice('Saved to your library')
     } catch (err) { setError(`Unable to save image: ${err.message}`) }
   }
@@ -242,6 +243,6 @@ export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSetti
       {!workflow.poses.length && <p className="muted">Add a pose to start branching from your outfit.</p>}
     </div></div>
     {showSaveSet && <Dialog title="Save pose set" onClose={() => { if (!savingSet) setShowSaveSet(false) }}><form onSubmit={event => { event.preventDefault(); void storePoseSet() }}><label className="field-label" htmlFor="pose-set-name">Set name</label><input id="pose-set-name" value={setName} onChange={event => setSetName(event.target.value)} placeholder="e.g. Fashion lookbook" maxLength={120} autoFocus required /><p className="muted">Save all {workflow.poses.length} poses with their prompts, image counts, and checked state. Images and outfit references stay in your workflow.</p>{saveSetError && <p className="workflow-error" role="alert">{saveSetError}</p>}<button className="save-button" type="submit" disabled={savingSet || !setName.trim()}>{savingSet ? 'Saving…' : 'Save set'}</button></form></Dialog>}
-    {preview && <Dialog title={preview.stepName} onClose={() => setPreview(null)}><img className="workflow-preview" src={preview.result.url} alt={preview.stepName} /><p className="saved-prompt">{preview.prompt}</p><p className="muted">{preview.settings.model}</p><div className="workflow-actions"><a className="download-button" href={preview.result.url} download={`peel-${preview.id}.png`} target="_blank" rel="noreferrer">Download image</a><button onClick={() => save(preview)}>Save to library</button></div></Dialog>}
+    {preview && <Dialog title={preview.stepName} onClose={() => setPreview(null)}><img className="workflow-preview" src={preview.result.url} alt={preview.stepName} /><p className="saved-prompt">{preview.prompt}</p><p className="muted">{preview.settings.model}</p><div className="workflow-actions"><a className="download-button" href={preview.result.url} download={imageFilename(preview)} target="_blank" rel="noreferrer">Download image</a><button onClick={() => save(preview)}>Save to library</button></div></Dialog>}
   </main>
 }
