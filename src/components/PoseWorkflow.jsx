@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useDropzone } from 'react-dropzone'
 import ImageUpload from './ImageUpload'
 import SettingsPanel from './SettingsPanel'
 import Dialog from './Dialog'
@@ -6,7 +7,7 @@ import { generateImage } from '../services/api'
 import { parsePrompt } from '../services/generation'
 import { imageFilename } from '../services/imageFilename'
 import { blobToDataUrl, completeGeneration, getWorkflow, saveWorkflow, saveGeneration, saveImage, getPoseSets, savePoseSet } from '../services/gallery'
-import { WORKFLOW_ID, newWorkflow, newPose, createWorkflowAttempts, retryWorkflowAttempt, createPoseSet, loadPoseSet, createUploadedOutfit } from '../services/workflow'
+import { WORKFLOW_ID, newWorkflow, newPose, createWorkflowAttempts, retryWorkflowAttempt, createPoseSet, loadPoseSet, createUploadedOutfit, clearWorkflowResults } from '../services/workflow'
 import './PoseWorkflow.css'
 
 export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSettings, history, onRecord, onConnect, onLibraryChange }) {
@@ -26,13 +27,20 @@ export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSetti
   const [setsReady, setSetsReady] = useState(false)
   const [previousPoses, setPreviousPoses] = useState(null)
   const [uploadingOutfit, setUploadingOutfit] = useState(false)
-  const outfitInput = useRef(null)
   const running = useRef(false)
   const controllers = useRef(new Map())
   const cancelled = useRef(false)
   const saveQueue = useRef(Promise.resolve())
-  const records = [...(workflow.importedOutfits || []), ...history.filter(record => record.workflowId === WORKFLOW_ID)]
+  const clearedResultIds = new Set(workflow.clearedResultIds || [])
+  const records = [...(workflow.importedOutfits || []), ...history.filter(record => record.workflowId === WORKFLOW_ID)].filter(record => !clearedResultIds.has(record.id))
   const chosen = records.find(record => record.id === workflow.selectedId && record.status === 'completed' && record.result)
+  const outfitDropzone = useDropzone({
+    accept: { 'image/*': [] }, multiple: false,
+    disabled: !active || !ready || uploadingOutfit || busy,
+    noClick: true, noKeyboard: true, noDragEventsBubbling: true,
+    onDropAccepted: files => { void uploadOutfit(files[0]) },
+    onDropRejected: () => setError('Drop one image at a time into the outfit box.'),
+  })
 
   useEffect(() => {
     let mounted = true
@@ -181,6 +189,14 @@ export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSetti
       onLibraryChange(); setNotice('Saved to your library')
     } catch (err) { setError(`Unable to save image: ${err.message}`) }
   }
+  function clearResults(results) {
+    if (busy) return
+    const cleared = results.filter(record => record.status !== 'pending')
+    if (!cleared.length) return
+    setWorkflow(current => clearWorkflowResults(current, cleared))
+    setPreview(current => cleared.some(record => record.id === current?.id) ? null : current)
+    setNotice(`Cleared ${cleared.length === 1 ? '1 result' : `${cleared.length} results`} from the workflow`)
+  }
   function renderStep(step, outfit = false) {
     const attempts = records.filter(record => record.stepId === step.id)
     const failed = attempts.filter(record => ['failed', 'cancelled', 'interrupted'].includes(record.status) && !attempts.some(attempt => attempt.retryOf === record.id))
@@ -189,7 +205,7 @@ export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSetti
         {outfit ? <h2>1. Choose or create an outfit</h2> : <><label className="workflow-check"><input type="checkbox" checked={step.enabled} onChange={e => updateStep(step.id, { enabled: e.target.checked })} />Include</label><input aria-label="Pose name" value={step.name} onChange={e => updateStep(step.id, { name: e.target.value })} /></>}
         <label className="workflow-count">Images<select aria-label={`${step.name} generation count`} value={step.count} onChange={e => updateStep(step.id, { count: Number(e.target.value) })}>{[1, 2, 3, 4].map(n => <option key={n}>{n}</option>)}</select></label>
       </div>
-      {outfit && <div className="workflow-outfit-upload"><button disabled={uploadingOutfit || busy} onClick={() => outfitInput.current?.click()}>{uploadingOutfit ? 'Uploading outfit…' : 'Upload outfit image'}</button><input ref={outfitInput} type="file" accept="image/*" aria-label="Upload outfit image" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void uploadOutfit(file) }} /><p className="muted">Already have the look? Upload an image to select it for poses immediately.</p></div>}
+      {outfit && <div {...outfitDropzone.getRootProps()} className={`workflow-outfit-upload ${outfitDropzone.isDragAccept ? 'drag-accept' : ''} ${outfitDropzone.isDragReject ? 'drag-reject' : ''}`}><button disabled={uploadingOutfit || busy} onClick={outfitDropzone.open}>{uploadingOutfit ? 'Uploading outfit…' : 'Upload outfit image'}</button><input {...outfitDropzone.getInputProps({ 'aria-label': 'Upload outfit image' })} /><p className="muted" role="status">{outfitDropzone.isDragReject ? 'Drop one image at a time.' : outfitDropzone.isDragAccept ? 'Drop to use this outfit for poses.' : 'Drag an outfit image here or upload one to use it for poses. Clipboard paste goes to Input Images.'}</p></div>}
       <p className="muted">{outfit ? 'Or generate an outfit using your original references, then choose a result below.' : chosen ? 'Uses the chosen outfit image. Earlier results keep their original reference.' : 'Waiting for you to choose an outfit result.'}</p>
       <label className="workflow-prompt">{outfit ? 'Outfit prompt' : 'Pose prompt'}<textarea aria-label={outfit ? 'Outfit prompt' : `${step.name} pose prompt`} rows={4} value={step.prompt} placeholder={outfit ? 'Dress this person in… Preserve their identity.' : 'Describe the pose…'} onChange={e => updateStep(step.id, { prompt: e.target.value })} /></label>
       <div className="workflow-actions">
@@ -210,6 +226,7 @@ export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSetti
             {record.source !== 'upload' && <button disabled={busy} onClick={() => run(() => [retryWorkflowAttempt(record)])}>Generate another</button>}
             <button onClick={() => save(record)}>Save to library</button>
           </>}
+          <button disabled={busy || record.status === 'pending'} aria-label={`Clear ${record.stepName} result from workflow`} onClick={() => clearResults([record])}>Clear image</button>
         </div>
       </article>)}</div>}
     </section>
@@ -219,6 +236,7 @@ export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSetti
   const total = selectedPoses.reduce((sum, pose) => sum + pose.count, 0)
   return <main className="workflow-page">
     <div className="workspace-heading"><span className="eyebrow">REFERENCE → OUTFIT → POSES</span><h2>One look. Every pose.</h2><p>Upload an outfit or create one, then branch into poses.</p></div>
+    <div className="workflow-actions workflow-clear"><button disabled={busy || !records.some(record => record.status !== 'pending')} onClick={() => clearResults(records)}>Clear all workflow images</button><span className="muted">Clears results from this panel. Create history and saved library images are kept.</span></div>
     {error && <div className="error-message" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss workflow error">×</button></div>}
     {notice && <p role="status" className="workflow-badge">{notice}</p>}
     <div className="workflow-layout"><aside className="workflow-sidebar">

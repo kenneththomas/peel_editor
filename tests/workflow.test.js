@@ -1,6 +1,39 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { newWorkflow, createWorkflowAttempts, retryWorkflowAttempt, createPoseSet, loadPoseSet, createUploadedOutfit } from '../src/services/workflow.js'
+import { newWorkflow, createWorkflowAttempts, retryWorkflowAttempt, createPoseSet, loadPoseSet, createUploadedOutfit, clearWorkflowResults } from '../src/services/workflow.js'
+
+test('clearing one result preserves other images and resets only a cleared outfit selection', () => {
+  const outfit = createUploadedOutfit({ name: 'outfit.png', type: 'image/png' }, 'data:image/png;base64,outfit')
+  const other = { ...outfit, id: 'other' }
+  const workflow = { ...newWorkflow(), importedOutfits: [outfit, other], selectedId: outfit.id }
+  const cleared = clearWorkflowResults(workflow, [other])
+  assert.deepEqual(cleared.importedOutfits, [outfit])
+  assert.equal(cleared.selectedId, outfit.id)
+  const deselected = clearWorkflowResults(cleared, [outfit])
+  assert.equal(deselected.selectedId, null)
+  assert.deepEqual(deselected.importedOutfits, [])
+  assert.equal(deselected.references, workflow.references)
+  assert.equal(deselected.poses, workflow.poses)
+  assert.equal(deselected.outfit, workflow.outfit)
+  assert.equal(workflow.importedOutfits.length, 2)
+})
+
+test('clearing all results survives serialization, preserves pending work, and allows new attempts', () => {
+  const records = [
+    { id: 'old-outfit', status: 'completed', stepId: 'outfit', result: { url: 'outfit' } },
+    { id: 'old-pose', status: 'completed', stepId: 'removed-pose', result: { url: 'pose' } },
+    { id: 'failed', status: 'failed' },
+    { id: 'running', status: 'pending' },
+  ]
+  const workflow = { ...newWorkflow(), selectedId: 'old-outfit', clearedResultIds: ['earlier'] }
+  const cleared = JSON.parse(JSON.stringify(clearWorkflowResults(workflow, records)))
+  assert.deepEqual(cleared.clearedResultIds, ['earlier', 'old-outfit', 'old-pose', 'failed'])
+  assert.equal(cleared.selectedId, null)
+  const newRecords = [...records, { id: 'new-result', status: 'completed' }]
+  assert.deepEqual(newRecords.filter(record => !cleared.clearedResultIds.includes(record.id)).map(record => record.id), ['running', 'new-result'])
+  assert.deepEqual(clearWorkflowResults(cleared, records).clearedResultIds, cleared.clearedResultIds)
+  assert.equal(records[0].result.url, 'outfit')
+})
 
 test('outfit and pose attempts snapshot their own source, prompt, settings, and count', () => {
   const workflow = newWorkflow()

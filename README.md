@@ -18,7 +18,7 @@ Run `npm test` for file-access restrictions, generation snapshots, storage migra
 
 In **Workflow → Pose sets**, save a named set of pose prompts, image counts, and checked states. Choose a saved set and **Load poses** to reuse it with the current outfit; loading replaces the pose list and offers **Undo load**. **Update saved set** stores edits to an existing set. Pose sets are stored locally in this browser and do not include generated images or outfit references.
 
-Already have an outfit image? In Workflow, choose **Upload outfit image** to add it alongside generated outfits and select it for poses immediately. Uploads save locally, remain selectable after reload, and do not require an API key or a base generation.
+Already have an outfit image? In Workflow, drag an image into the **Upload outfit image** box or use its upload button to add it alongside generated outfits and select it for poses immediately. Clipboard paste continues to add images to the generic **Input Images** area. Uploads save locally, remain selectable after reload, and do not require an API key or a base generation.
 
 - 🎨 **Image Upload**: Drag & drop, paste from clipboard, or click to upload images
 - 📝 **JSON Prompt Editor**: Syntax-highlighted JSON editor with real-time validation

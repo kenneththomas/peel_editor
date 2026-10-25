@@ -11,6 +11,8 @@
 .workflow-prompt textarea { width: 100%; resize: vertical; font: inherit; font-size: 14px; line-height: 1.65; }
 .workflow-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .workflow-actions button { font-size: 12px; }
+.workflow-clear { margin-bottom: 20px; }
+.workflow-clear .muted { font-size: 12px; }
 .workflow-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 20px; max-height: 650px; overflow-y: auto; }
 .workflow-result { min-width: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--background); }
 .workflow-result.chosen { border-color: var(--accent); }
@@ -31,5 +33,7 @@
 .workflow-set-picker { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 180px; font-size: 12px; color: var(--muted); }
 .workflow-set-picker select { width: 100%; }
 .workflow-outfit-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 18px 0; padding: 14px; border: 1px dashed var(--border); border-radius: 10px; }
+.workflow-outfit-upload.drag-accept { border-color: var(--accent); background: var(--surface-raised); }
+.workflow-outfit-upload.drag-reject { border-color: var(--danger); background: var(--danger-surface); }
 .workflow-result-info .workflow-badge { overflow-wrap: anywhere; }
 @media (max-width: 850px) { .workflow-layout { grid-template-columns: 1fr; }.workflow-sidebar { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }.workflow-card { padding: 16px; }.workflow-step-heading { align-items: start; } }

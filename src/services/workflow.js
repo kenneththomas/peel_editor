@@ -23,6 +23,15 @@ export function createPoseSet(name, poses, id = crypto.randomUUID()) {
 export function loadPoseSet(workflow, poseSet) {
   return { ...workflow, poses: poseSet.poses.map(pose => ({ ...pose, id: crypto.randomUUID() })) }
 }
+export function clearWorkflowResults(workflow, records) {
+  const ids = new Set(records.filter(record => record.status !== 'pending').map(record => record.id))
+  return {
+    ...workflow,
+    clearedResultIds: [...new Set([...(workflow.clearedResultIds || []), ...ids])],
+    importedOutfits: (workflow.importedOutfits || []).filter(record => !ids.has(record.id)),
+    selectedId: ids.has(workflow.selectedId) ? null : workflow.selectedId,
+  }
+}
 export function createUploadedOutfit(file, dataUrl) {
   if (!file.type.startsWith('image/') || !dataUrl?.startsWith(`data:${file.type};base64,`)) {
     throw new Error('Choose a valid image file for your outfit.')
