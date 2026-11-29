@@ -8,6 +8,7 @@ import Feed from './components/Feed'
 import Profile from './components/Profile'
 import PostModal from './components/PostModal'
 import VideoEditor from './components/VideoEditor'
+import VideoGeneration from './components/VideoGeneration'
 import Dialog from './components/Dialog'
 import GenerationHistory from './components/GenerationHistory'
 import PoseWorkflow from './components/PoseWorkflow'
@@ -19,7 +20,7 @@ import './App.css'
 import './studio.css'
 
 const DEFAULT_SETTINGS = { seed: null, model: import.meta.env.VITE_OPENROUTER_MODEL || 'bytedance-seed/seedream-5-0-flash' }
-const views = ['generator', 'workflow', 'gallery', 'feed', 'video-editor']
+const views = ['generator', 'workflow', 'gallery', 'feed', 'video-editor', 'video-generation']
 const readView = () => views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'generator'
 function storedSettings() {
   try {
@@ -31,6 +32,8 @@ function storedSettings() {
 function App() {
   const [currentView, setCurrentView] = useState(readView)
   const [videoVisited, setVideoVisited] = useState(readView() === 'video-editor')
+  const [videoGenerationVisited, setVideoGenerationVisited] = useState(readView() === 'video-generation')
+  const [videoSource, setVideoSource] = useState(null)
   const [workflowVisited, setWorkflowVisited] = useState(readView() === 'workflow')
   const [profileUsername, setProfileUsername] = useState(null)
   const [uploadedImages, setUploadedImages] = useState([])
@@ -56,6 +59,7 @@ function App() {
 
   useEffect(() => {
     if (currentView === 'video-editor') setVideoVisited(true)
+    if (currentView === 'video-generation') setVideoGenerationVisited(true)
     if (currentView === 'workflow') setWorkflowVisited(true)
   }, [currentView])
   useEffect(() => {
@@ -82,6 +86,10 @@ function App() {
   }, [notice])
 
   function navigate(view) { setProfileUsername(null); setCurrentView(view); location.hash = view }
+  function animateImage(url, name) {
+    setVideoSource({ url, name })
+    navigate('video-generation')
+  }
   function recordHistory(record) {
     historyRef.current = [record, ...historyRef.current.filter(item => item.id !== record.id)]
     setHistory(historyRef.current)
@@ -200,7 +208,7 @@ function App() {
     <div className="app-container">
       <nav className="navigation-tabs" aria-label="Workspace">
         {views.map((view, index) => <button key={view} className={`nav-tab ${currentView === view ? 'active' : ''}`} aria-current={currentView === view ? 'page' : undefined} onClick={() => navigate(view)}>
-          {['Create', 'Workflow', 'Library', 'Feed', 'Video'][index]}{view === 'gallery' && galleryCount > 0 && <span className="nav-count">{galleryCount}</span>}{view === 'feed' && postCount > 0 && <span className="nav-count">{postCount}</span>}
+          {['Create', 'Workflow', 'Library', 'Feed', 'Video', 'Image to Video'][index]}{view === 'gallery' && galleryCount > 0 && <span className="nav-count">{galleryCount}</span>}{view === 'feed' && postCount > 0 && <span className="nav-count">{postCount}</span>}
         </button>)}
       </nav>
       {error && <div className="error-message" role="alert">{error}<button aria-label="Dismiss error" onClick={() => setError(null)}>×</button></div>}
@@ -217,15 +225,17 @@ function App() {
         <section className="right-panel" aria-label="Image workspace">
           <ImageDisplay generatedImage={activeGeneration?.result} loading={activeGeneration?.status === 'pending'} generation={activeGeneration} onSave={handleSaveImage}
             generations={activeGroup} onSelect={setActiveGeneration} onGenerateAdditional={() => handleGenerate(true)} canGenerateAdditional={activeGroup.length < MAX_GENERATIONS && pendingCount < MAX_GENERATIONS}
-            onImport={() => handleImportImage({ id: activeGeneration.id, imageUrl: activeGeneration.result.url })} onRestore={() => restoreGeneration(activeGeneration)} />
+            onImport={() => handleImportImage({ id: activeGeneration.id, imageUrl: activeGeneration.result.url })} onRestore={() => restoreGeneration(activeGeneration)}
+            onAnimate={() => animateImage(activeGeneration.result.url, 'Generated image')} />
           <GenerationHistory records={history} selectedId={activeGeneration?.id} onSelect={setActiveGeneration} onRestore={restoreGeneration} />
         </section>
       </main>}
-      {currentView === 'gallery' && <Gallery onImport={handleImportImage} onNewPost={setSelectedImageForPost} refreshTrigger={libraryVersion} onChange={() => setLibraryVersion(version => version + 1)} />}
+      {currentView === 'gallery' && <Gallery onImport={handleImportImage} onAnimate={image => animateImage(image.imageUrl, image.title || 'Library image')} onNewPost={setSelectedImageForPost} refreshTrigger={libraryVersion} onChange={() => setLibraryVersion(version => version + 1)} />}
       {currentView === 'feed' && <Feed onUsernameClick={username => { setProfileUsername(username); setCurrentView('profile') }} refreshTrigger={libraryVersion} />}
       {currentView === 'profile' && <Profile username={profileUsername} onBack={() => navigate('feed')} />}
       <div hidden={currentView !== 'workflow'}>{workflowVisited && <PoseWorkflow active={currentView === 'workflow'} apiKey={apiKey} apiUrl={apiUrl} settings={settings} onSettings={setSettings} history={history} onRecord={recordHistory} onConnect={() => setShowSettings(true)} onLibraryChange={() => setLibraryVersion(version => version + 1)} />}</div>
       <div hidden={currentView !== 'video-editor'}>{videoVisited && <VideoEditor />}</div>
+      <div hidden={currentView !== 'video-generation'}>{videoGenerationVisited && <VideoGeneration apiKey={apiKey} source={videoSource} onSource={setVideoSource} onConnect={() => setShowSettings(true)} />}</div>
       {selectedImageForPost && <PostModal image={selectedImageForPost} onClose={() => setSelectedImageForPost(null)} onCreatePost={handleCreatePost} />}
     </div>
     {notice && <div className="toast" role="status">{notice}</div>}

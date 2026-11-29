@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { imageFilename } from '../services/imageFilename'
 import './ImageDisplay.css'
 
-function ImageDisplay({ generatedImage, loading, generation, onSave, onImport, onRestore, generations = [], onSelect, onGenerateAdditional, canGenerateAdditional }) {
+function ImageDisplay({ generatedImage, loading, generation, onSave, onImport, onAnimate, onRestore, generations = [], onSelect, onGenerateAdditional, canGenerateAdditional }) {
   const [zoom, setZoom] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [saving, setSaving] = useState(false)
@@ -38,6 +38,7 @@ function ImageDisplay({ generatedImage, loading, generation, onSave, onImport, o
       <button disabled={!url || saving} onClick={async () => { setSaving(true); try { await onSave() } finally { setSaving(false) } }} className="save-button">{saving ? 'Saving…' : 'Save to library'}</button>
       <button onClick={onGenerateAdditional} disabled={!canGenerateAdditional} title="Generate another image using this prompt’s original inputs">{generations.length >= 4 ? '4 generation limit reached' : 'Generate another'}</button>
       {url && <button onClick={onImport}>Use as reference</button>}
+      {url && onAnimate && <button onClick={onAnimate}>Animate image</button>}
       <button onClick={onRestore}>Restore inputs</button>
       {url && <a href={url} download={imageFilename(generation)} className="download-button">Download</a>}
     </div>}

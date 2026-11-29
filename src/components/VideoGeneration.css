@@ -1,0 +1,46 @@
+.video-generation-form fieldset {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.video-generation-form legend {
+  padding: 0 5px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.video-generation-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.video-generation-field textarea { resize: vertical; }
+.video-generation-options { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.video-generation-options label { flex: 1 1 100px; margin: 0; }
+.video-generation-options select { width: 100%; }
+.video-generation-form .dropzone { margin: 0; }
+.video-first-frame { display: block; max-width: 100%; max-height: 180px; margin: 0 auto 10px; object-fit: contain; }
+.video-frame-file, .video-catalog-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.video-frame-file span { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
+.video-upload-error { margin-top: 8px; color: var(--danger); font-size: 13px; }
+
+.video-generation-output .canvas-heading h2 { margin: 0; }
+.video-generation-player {
+  display: grid;
+  place-items: center;
+  min-height: clamp(220px, 46vh, 540px);
+  padding: 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.video-generation-player video { display: block; width: 100%; max-height: 68vh; }
+.video-generation-output > [role=status]:not(:empty), .video-generation-output > .error-message { margin-top: 12px; }

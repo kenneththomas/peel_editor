@@ -4,7 +4,7 @@ import { getSavedImages, deleteImage, saveImage, updateImage, restoreImage } fro
 import Dialog from './Dialog'
 import './Gallery.css'
 
-export default function Gallery({ refreshTrigger, onImport, onNewPost, onChange }) {
+export default function Gallery({ refreshTrigger, onImport, onAnimate, onNewPost, onChange }) {
   const [images, setImages] = useState([])
   const [selected, setSelected] = useState(null)
   const [query, setQuery] = useState('')
@@ -86,7 +86,7 @@ export default function Gallery({ refreshTrigger, onImport, onNewPost, onChange 
         <label>Tags<input value={draft.tags} placeholder="film, coastal, soft light" onChange={e => setDraft({ ...draft, tags: e.target.value })} /></label><button disabled={busy} className="save-button">{busy ? 'Saving…' : 'Save details'}</button>
       </form>
       {selected.prompt && <details className="advanced-settings"><summary>Original prompt and settings</summary><p className="saved-prompt">{selected.prompt}</p><p className="muted">{selected.settings?.model || 'Imported image'} · Seed: {selected.settings?.seed ?? 'Random'}</p></details>}
-      <div className="image-actions"><button onClick={() => { onImport(selected); setSelected(null) }}>Use as reference</button><button onClick={() => { onNewPost(selected); setSelected(null) }}>New post</button><a className="download-button" href={selected.imageUrl} download={imageFilename(selected)}>Download</a><button className="danger-button" onClick={() => remove(selected)}>Remove</button></div>
+      <div className="image-actions"><button onClick={() => { onImport(selected); setSelected(null) }}>Use as reference</button><button onClick={() => onAnimate(selected)}>Animate image</button><button onClick={() => { onNewPost(selected); setSelected(null) }}>New post</button><a className="download-button" href={selected.imageUrl} download={imageFilename(selected)}>Download</a><button className="danger-button" onClick={() => remove(selected)}>Remove</button></div>
     </Dialog>}
   </main>
 }
