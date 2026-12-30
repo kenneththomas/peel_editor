@@ -79,7 +79,7 @@ test('invalid or incomplete steps fail before requests are queued', () => {
   const reference = [{ preview: 'person' }]
   const step = { ...workflow.outfit, prompt: 'Outfit' }
   assert.throws(() => createWorkflowAttempts(workflow.outfit, {}, reference), /Add a prompt/)
-  assert.throws(() => createWorkflowAttempts({ ...step, prompt: '{bad' }, {}, reference), SyntaxError)
+  assert.equal(createWorkflowAttempts({ ...step, prompt: '{bad' }, {}, reference)[0].prompt, '{bad')
   for (const count of [0, 5, 1.5, NaN]) assert.throws(() => createWorkflowAttempts({ ...step, count }, {}, reference), /1–4/)
   assert.throws(() => createWorkflowAttempts(step, {}, []), /reference image/)
   assert.throws(() => createWorkflowAttempts(step, {}, [{ preview: null }]), /reference image/)

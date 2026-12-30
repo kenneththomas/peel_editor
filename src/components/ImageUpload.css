@@ -36,6 +36,10 @@
   transform: scale(1.02);
 }
 
+.dropzone.full {
+  cursor: default;
+}
+
 .dropzone-content {
   width: 100%;
 }
@@ -84,7 +88,7 @@
   object-fit: contain;
 }
 
-.dropzone.has-two-images .image-preview {
+.dropzone.has-multiple-images .image-preview {
   max-height: 250px;
 }
 

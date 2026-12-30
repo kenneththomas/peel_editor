@@ -81,3 +81,12 @@ test('library upgrades preserve old images, merge legacy storage, and persist ge
   assert.deepEqual(restoredWorkflow.importedOutfits[0], outfit)
   assert.equal((await getGenerations()).length, 1)
 })
+
+test('waiting jobs reload as interrupted with their original inputs for manual retry', async () => {
+  const record = createGeneration('[portrait', { model: 'example', seed: 5 })
+  await saveGeneration({ ...record, status: 'queued' })
+  const restored = (await getGenerations()).find(item => item.id === record.id)
+  assert.equal(restored.status, 'interrupted')
+  assert.equal(restored.prompt, record.prompt)
+  assert.deepEqual(restored.settings, record.settings)
+})

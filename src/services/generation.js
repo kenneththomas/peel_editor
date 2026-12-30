@@ -1,6 +1,12 @@
 export function parsePrompt(prompt) {
-  if (/^[\[{]/.test(prompt.trim())) return JSON.parse(prompt)
+  if (/^[\[{]/.test(prompt.trim())) {
+    try { return JSON.parse(prompt) } catch { return prompt }
+  }
   return prompt
+}
+
+export function snapshotSettings({ model, seed, aspect_ratio, resolution }) {
+  return { model, seed: seed ?? null, ...(aspect_ratio && { aspect_ratio }), ...(resolution && { resolution }) }
 }
 
 export function createGeneration(prompt, settings, references = []) {
@@ -9,8 +15,8 @@ export function createGeneration(prompt, settings, references = []) {
     id: crypto.randomUUID(),
     timestamp: new Date().toISOString(),
     prompt,
-    settings: { model: settings.model, seed: settings.seed ?? null },
-    references: references.map(image => ({ name: image.file.name, type: image.file.type, preview: image.preview })),
+    settings: snapshotSettings(settings),
+    references: references.map(image => ({ label: image.label, name: image.file.name, type: image.file.type, preview: image.preview })),
     status: 'pending',
   }
 }

@@ -1,4 +1,4 @@
-import { parsePrompt } from './generation.js'
+import { snapshotSettings } from './generation.js'
 
 export const WORKFLOW_ID = 'pose-workflow'
 export function newPose(name = 'New pose', prompt = '') {
@@ -45,13 +45,12 @@ export function createUploadedOutfit(file, dataUrl) {
 }
 export function createWorkflowAttempts(step, settings, references, parentId = null, count = step.count) {
   if (!step.prompt.trim()) throw new Error(`Add a prompt for ${step.name}.`)
-  parsePrompt(step.prompt)
   if (!Number.isInteger(count) || count < 1 || count > 4) throw new Error('Choose 1–4 generations per prompt.')
   if (!references.length || references.some(image => !image.preview)) throw new Error('Add a reference image and wait for it to load.')
   const groupId = crypto.randomUUID()
   return Array.from({ length: count }, (_, groupIndex) => ({
     id: crypto.randomUUID(), groupId, groupIndex, workflowId: WORKFLOW_ID, stepId: step.id,
-    stepName: step.name, parentId, prompt: step.prompt, settings: { model: settings.model, seed: settings.seed ?? null },
+    stepName: step.name, parentId, prompt: step.prompt, settings: snapshotSettings(settings),
     references: references.map(image => ({ ...image })), timestamp: new Date().toISOString(), status: 'pending',
   }))
 }

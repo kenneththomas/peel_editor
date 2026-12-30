@@ -10,7 +10,7 @@ import { blobToDataUrl, completeGeneration, getWorkflow, saveWorkflow, saveGener
 import { WORKFLOW_ID, newWorkflow, newPose, createWorkflowAttempts, retryWorkflowAttempt, createPoseSet, loadPoseSet, createUploadedOutfit, clearWorkflowResults } from '../services/workflow'
 import './PoseWorkflow.css'
 
-export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSettings, history, onRecord, onConnect, onLibraryChange }) {
+export default function PoseWorkflow({ active, incomingOutfit, onConsumeOutfit, apiKey, apiUrl, settings, onSettings, history, onRecord, onConnect, onLibraryChange }) {
   const [workflow, setWorkflow] = useState(newWorkflow)
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -101,6 +101,12 @@ export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSetti
       setWorkflow(current => ({ ...current, references: current.references.filter(image => image.id !== id) }))
     }
   }
+  useEffect(() => {
+    if (!ready || !incomingOutfit || busy || uploadingOutfit) return
+    onConsumeOutfit()
+    void uploadOutfit(incomingOutfit)
+  }, [ready, incomingOutfit, busy, uploadingOutfit])
+
   async function uploadOutfit(file) {
     if (!file) return
     setUploadingOutfit(true); setError('')
@@ -149,7 +155,7 @@ export default function PoseWorkflow({ active, apiKey, apiUrl, settings, onSetti
     if (!apiKey) { onConnect(); setError('Add an OpenRouter API key to run the workflow.'); return }
     let attempts
     try { attempts = build(); if (!attempts.length) throw new Error('Select at least one pose to run.') }
-    catch (err) { setError(err instanceof SyntaxError ? 'Correct the JSON prompt before generating.' : err.message); return }
+    catch (err) { setError(err.message); return }
     running.current = true; cancelled.current = false; setBusy(true); setError(''); setNotice('')
     const connection = { key: apiKey, url: apiUrl }
     attempts.forEach(onRecord)

@@ -4,8 +4,8 @@ import { listFrameVideoModels, submitVideo, waitForVideo } from '../services/ope
 import './VideoGeneration.css'
 
 const videoOptions = [
-  ['duration', 'Duration', 'supported_durations'],
-  ['resolution', 'Resolution', 'supported_resolutions'],
+  ['duration', 'Duration', 'supported_durations', [10, 5]],
+  ['resolution', 'Resolution', 'supported_resolutions', ['480p']],
   ['aspect_ratio', 'Aspect ratio', 'supported_aspect_ratios'],
 ]
 const jobMessages = {
@@ -29,7 +29,7 @@ export default function VideoGeneration({ apiKey, source, onSource, onConnect })
   const [prompt, setPrompt] = useState('')
   const [models, setModels] = useState([])
   const [modelId, setModelId] = useState('')
-  const [options, setOptions] = useState({})
+  const [overrides, setOverrides] = useState({})
   const [catalogStatus, setCatalogStatus] = useState('')
   const [catalogError, setCatalogError] = useState('')
   const [catalogAttempt, setCatalogAttempt] = useState(0)
@@ -40,6 +40,12 @@ export default function VideoGeneration({ apiKey, source, onSource, onConnect })
   const [result, setResult] = useState(null)
   const request = useRef(null)
   const model = models.find(item => item.id === modelId) || models[0]
+  const options = Object.fromEntries(videoOptions.map(([key, , capability, preferred = []]) => {
+    const supported = model?.[capability] || []
+    const override = overrides[key]
+    const value = override === '' || supported.includes(override) ? override : preferred.find(item => supported.includes(item))
+    return [key, value ?? '']
+  }))
   const frameUrl = useObjectUrl(source?.file)
   const previewUrl = useObjectUrl(result?.blob)
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
@@ -86,8 +92,8 @@ export default function VideoGeneration({ apiKey, source, onSource, onConnect })
     setProgress(jobId ? 'Checking video job…' : 'Submitting first frame…')
     try {
       const settings = { model: model?.id, prompt: prompt.trim() }
-      for (const [key, , capability] of videoOptions) {
-        if (model?.[capability]?.includes(options[key])) settings[key] = options[key]
+      for (const [key, value] of Object.entries(options)) {
+        if (value !== '') settings[key] = value
       }
       const id = jobId || await submitVideo(apiKey, source, settings, controller.signal)
       setJobId(id)
@@ -127,7 +133,7 @@ export default function VideoGeneration({ apiKey, source, onSource, onConnect })
           <textarea rows={4} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="The camera slowly pushes in as the leaves sway." />
         </label>
         <label className="video-generation-field">OpenRouter model
-          <select value={model?.id || ''} disabled={!models.length || Boolean(catalogStatus)} onChange={event => { setModelId(event.target.value); setOptions({}) }}>
+          <select value={model?.id || ''} disabled={!models.length || Boolean(catalogStatus)} onChange={event => { setModelId(event.target.value); setOverrides({}) }}>
             {!models.length && <option value="">No model selected</option>}
             {models.map(item => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}
           </select>
@@ -140,9 +146,9 @@ export default function VideoGeneration({ apiKey, source, onSource, onConnect })
         <div className="video-generation-options">
           {videoOptions.map(([key, label, capability]) => Boolean(model?.[capability]?.length) &&
             <label key={key} className="video-generation-field">{label}
-              <select value={model[capability].includes(options[key]) ? options[key] : ''} onChange={event => {
+              <select value={options[key]} onChange={event => {
                 const value = event.target.value
-                setOptions(previous => ({ ...previous, [key]: key === 'duration' && value ? Number(value) : value }))
+                setOverrides(previous => ({ ...previous, [key]: key === 'duration' && value ? Number(value) : value }))
               }}>
                 <option value="">Model default</option>
                 {model[capability].map(value => <option key={value} value={value}>{key === 'duration' ? `${value} s` : value}</option>)}

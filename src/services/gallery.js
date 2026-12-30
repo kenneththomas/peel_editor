@@ -79,6 +79,12 @@ async function hydrate(record) {
   return record.blob ? { ...record, imageUrl: await blobToDataUrl(record.blob) } : record
 }
 
+export async function favoriteIds() {
+  await migrate()
+  const records = await transact('images', 'readonly', store => store.getAll())
+  return new Set(records.filter(record => record.favorite).map(record => record.id))
+}
+
 export async function getSavedImages() {
   await migrate()
   const records = await transact('images', 'readonly', store => store.getAll())
@@ -142,7 +148,7 @@ export async function getGenerations() {
   const records = await transact('generations', 'readonly', store => store.getAll())
   return Promise.all(records.sort((a, b) => b.timestamp.localeCompare(a.timestamp)).map(async record => ({
     ...record,
-    status: record.status === 'pending' ? 'interrupted' : record.status,
+    status: ['queued', 'pending'].includes(record.status) ? 'interrupted' : record.status,
     ...(record.blob ? { result: { url: await blobToDataUrl(record.blob) } } : {}),
   })))
 }

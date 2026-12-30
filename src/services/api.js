@@ -29,8 +29,11 @@ export async function generateImage(apiKey, prompt, inputImages = null, settings
 
   const requestBody = {
     model,
-    prompt: typeof prompt === 'object' ? (prompt.text || JSON.stringify(prompt)) : prompt,
+    prompt: typeof prompt === 'object' ? (typeof prompt.text === 'string' && prompt.text ? prompt.text : JSON.stringify(prompt)) : prompt,
   }
+
+  if (settings.aspect_ratio) requestBody.aspect_ratio = settings.aspect_ratio
+  if (settings.resolution) requestBody.resolution = settings.resolution
 
   if (settings.seed !== null && settings.seed !== undefined) {
     requestBody.seed = settings.seed

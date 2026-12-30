@@ -12,14 +12,17 @@ import VideoGeneration from './components/VideoGeneration'
 import Dialog from './components/Dialog'
 import GenerationHistory from './components/GenerationHistory'
 import PoseWorkflow from './components/PoseWorkflow'
+import { createGenerationQueue, concurrencyLimit, MAX_CONCURRENCY } from './services/generationQueue'
 import { generateImage } from './services/api'
 import { saveImage, getImageCount, getGenerations, saveGeneration, completeGeneration } from './services/gallery'
 import { createGeneration, parsePrompt, createGenerationBatch, generationGroup, MAX_GENERATIONS } from './services/generation'
 import { createPost, getPostCount } from './services/feed'
 import './App.css'
 import './studio.css'
+import './create.css'
 
 const DEFAULT_SETTINGS = { seed: null, model: import.meta.env.VITE_OPENROUTER_MODEL || 'bytedance-seed/seedream-5-0-flash' }
+const MAX_REFERENCE_IMAGES = 4
 const views = ['generator', 'workflow', 'gallery', 'feed', 'video-editor', 'video-generation']
 const readView = () => views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'generator'
 function storedSettings() {
@@ -37,12 +40,24 @@ function App() {
   const [workflowVisited, setWorkflowVisited] = useState(readView() === 'workflow')
   const [profileUsername, setProfileUsername] = useState(null)
   const [uploadedImages, setUploadedImages] = useState([])
-  const [prompt, setPrompt] = useState('')
+  const [edits, setEdits] = useState({ values: [''], index: 0 })
+  const prompt = edits.values[edits.index]
+  function setPrompt(value) {
+    setEdits(({ values, index }) => {
+      if (values[index] === value) return { values, index }
+      const next = [...values.slice(0, index + 1).slice(-99), value]
+      return { values: next, index: next.length - 1 }
+    })
+  }
+  const [incomingOutfit, setIncomingOutfit] = useState(null)
+  const [historyCollapsed, setHistoryCollapsed] = useState(false)
   const [activeGeneration, setActiveGeneration] = useState(null)
   const [history, setHistory] = useState([])
-  const [pendingCount, setPendingCount] = useState(0)
+  const [concurrency, setConcurrency] = useState(() => concurrencyLimit(localStorage.getItem('createConcurrency')))
+  const runningCount = history.filter(item => !item.workflowId && item.status === 'pending').length
+  const queuedCount = history.filter(item => item.status === 'queued').length
   const [generationCount, setGenerationCount] = useState(1)
-  const loading = pendingCount > 0
+  const busy = runningCount + queuedCount > 0
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState('')
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('openRouterApiKey') || '')
@@ -53,7 +68,9 @@ function App() {
   const [postCount, setPostCount] = useState(0)
   const [libraryVersion, setLibraryVersion] = useState(0)
   const [selectedImageForPost, setSelectedImageForPost] = useState(null)
-  const requests = useRef(new Map())
+  const [queue] = useState(() => createGenerationQueue({
+    limit: concurrency, save: saveGeneration, run: runGeneration, publish: recordHistory, onError: setError,
+  }))
   const historyRef = useRef([])
   const activeGroup = generationGroup(history, activeGeneration)
 
@@ -69,7 +86,7 @@ function App() {
       const merged = [...historyRef.current, ...records.filter(record => !historyRef.current.some(item => item.id === record.id))]
       historyRef.current = merged; setHistory(merged)
     }).catch(err => setError(`History could not load: ${err.message}`))
-    return () => { window.removeEventListener('hashchange', change); requests.current.forEach(controller => controller.abort()) }
+    return () => { window.removeEventListener('hashchange', change); queue.cancelAll() }
   }, [])
   useEffect(() => {
     try { localStorage.setItem('settings', JSON.stringify(settings)) }
@@ -91,77 +108,76 @@ function App() {
     navigate('video-generation')
   }
   function recordHistory(record) {
-    historyRef.current = [record, ...historyRef.current.filter(item => item.id !== record.id)]
+    const index = historyRef.current.findIndex(item => item.id === record.id)
+    historyRef.current = index < 0 ? [record, ...historyRef.current] : historyRef.current.map(item => item.id === record.id ? record : item)
     setHistory(historyRef.current)
     setActiveGeneration(selected => selected?.id === record.id ? record : selected)
   }
-  const handleImageUpload = (file, index) => {
+  const handleImageUpload = (file, replaceFirstWhenFull = false) => {
     const id = crypto.randomUUID()
+    const image = { id, file, preview: null }
     setUploadedImages(prev => {
-      const images = [...prev]
-      images[index ?? images.length] = { id, file, preview: null }
-      return images.slice(0, 2)
+      if (prev.length < MAX_REFERENCE_IMAGES) return [...prev, image]
+      return replaceFirstWhenFull ? [image, ...prev.slice(1)] : prev
     })
     const reader = new FileReader()
     reader.onload = () => setUploadedImages(prev => prev.map(image => image.id === id ? { ...image, preview: reader.result } : image))
     reader.onerror = () => { setUploadedImages(prev => prev.filter(image => image.id !== id)); setError('Unable to read reference image') }
     reader.readAsDataURL(file)
   }
-  const runGeneration = async (record, controller, connection) => {
+  async function runGeneration(record, signal, connection) {
+    const references = await Promise.all(record.references.map(async image => {
+      const response = await fetch(image.preview, { signal })
+      if (!response.ok) throw new Error('Reference image could not be loaded')
+      return new File([await response.blob()], image.name, { type: image.type })
+    }))
+    signal.throwIfAborted()
+    const result = await generateImage(connection.key, parsePrompt(record.prompt), references, record.settings, connection.url, signal)
+    signal.throwIfAborted()
+    const completed = { ...record, status: 'completed', result }
+    recordHistory(completed)
     try {
-      await saveGeneration(record)
-      const references = await Promise.all(record.references.map(async image => {
-        const response = await fetch(image.preview, { signal: controller.signal })
-        if (!response.ok) throw new Error('Reference image could not be loaded')
-        return new File([await response.blob()], image.name, { type: image.type })
-      }))
-      const result = await generateImage(connection.key, parsePrompt(record.prompt), references, record.settings, connection.url, controller.signal)
-      const completed = { ...record, status: 'completed', result }
-      recordHistory(completed)
-      try {
-        recordHistory(await completeGeneration(record, result))
-      } catch (err) {
-        await saveGeneration(completed).catch(() => {})
-        setError(`Image generated, but its local copy could not be saved: ${err.message}. Download it now.`)
-      }
+      recordHistory(await completeGeneration(record, result))
     } catch (err) {
-      const failed = { ...record, status: err.name === 'AbortError' ? 'cancelled' : 'failed', error: err.name === 'AbortError' ? 'Request cancelled' : err.message }
-      recordHistory(failed)
-      await saveGeneration(failed).catch(() => {})
-      if (err.name !== 'AbortError') setError(err.message || 'Failed to generate image')
-    } finally {
-      requests.current.delete(record.id)
-      setPendingCount(requests.current.size)
+      await saveGeneration(completed).catch(() => {})
+      setError('Image generated, but its local copy could not be saved. ' + err.message + '. Download it now.')
     }
   }
-  const handleGenerate = (additional = false) => {
+  const handleGenerate = (additional = false, retry = null) => {
     if (!apiKey) { setShowSettings(true); setError('Add an OpenRouter API key to generate images.'); return }
     let source, records
     try {
-      if (additional) {
+      if (retry) {
+        source = { ...retry, id: crypto.randomUUID(), groupId: undefined }
+      } else if (additional) {
         if (!activeGeneration) return
         source = activeGeneration
       } else {
-        if (requests.current.size || !prompt.trim()) return
+        if (!prompt.trim()) return
         if (uploadedImages.some(image => !image.preview)) { setError('Wait for reference images to finish loading.'); return }
-        parsePrompt(prompt)
         source = createGeneration(prompt, settings, uploadedImages)
       }
-      const count = additional ? 1 : generationCount
-      if (requests.current.size + count > MAX_GENERATIONS) return
+      const count = additional || retry ? 1 : generationCount
       records = createGenerationBatch(source, count, additional ? generationGroup(historyRef.current, source) : [])
-    } catch (err) { setError(err instanceof SyntaxError ? 'Correct the JSON prompt before generating.' : err.message); return }
+    } catch (err) { setError(err.message); return }
     setError(null)
-    // Reserve every slot before starting asynchronous work or accepting another click.
-    for (const record of records) {
-      requests.current.set(record.id, new AbortController())
-      recordHistory(record)
+    queue.enqueue(records, { key: apiKey, url: apiUrl })
+    if (!additional && (!busy || !activeGeneration)) {
+      setActiveGeneration(historyRef.current.find(item => item.id === records[0].id))
     }
-    setPendingCount(requests.current.size)
-    if (!additional) setActiveGeneration(records[0])
-    const connection = { key: apiKey, url: apiUrl }
-    for (const record of records) void runGeneration(record, requests.current.get(record.id), connection)
   }
+  useEffect(() => {
+    if (currentView !== 'generator') return
+    function shortcut(event) {
+      if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.repeat || document.querySelector('dialog[open]')) return
+      if (event.target.closest('.json-value-input')) return
+      event.preventDefault()
+      if (prompt.trim()) handleGenerate()
+    }
+    window.addEventListener('keydown', shortcut, true)
+    return () => window.removeEventListener('keydown', shortcut, true)
+  })
+
   const handleSaveImage = async () => {
     if (!activeGeneration?.result) return
     try {
@@ -172,20 +188,25 @@ function App() {
       setLibraryVersion(version => version + 1); setNotice('Saved to your library')
     } catch (err) { setError(`Unable to save image: ${err.message}`) }
   }
-  const handleImportImage = async image => {
+  const handleImportImage = async (image, outfit = false) => {
     try {
       const response = await fetch(image.imageUrl)
       if (!response.ok) throw new Error('Image could not be loaded')
       const blob = await response.blob()
-      handleImageUpload(new File([blob], `reference-${image.id}.png`, { type: blob.type }), uploadedImages.length < 2 ? uploadedImages.length : 0)
+      if (outfit) {
+        setIncomingOutfit(new File([blob], 'Creation.' + blob.type.split('/')[1], { type: blob.type }))
+        navigate('workflow')
+        return
+      }
+      handleImageUpload(new File([blob], `reference-${image.id}.png`, { type: blob.type }), true)
       navigate('generator'); setNotice('Image added as a reference')
     } catch (err) { setError(err.message) }
   }
   const restoreGeneration = async record => {
     try {
-      const references = await Promise.all(record.references.map(async image => {
+      const references = await Promise.all(record.references.slice(0, MAX_REFERENCE_IMAGES).map(async image => {
         const blob = await (await fetch(image.preview)).blob()
-        return { file: new File([blob], image.name, { type: image.type }), preview: image.preview }
+        return { id: crypto.randomUUID(), label: image.label, file: new File([blob], image.name, { type: image.type }), preview: image.preview }
       }))
       setPrompt(record.prompt); setSettings(record.settings); setUploadedImages(references)
       navigate('generator'); setNotice('Original inputs restored')
@@ -200,7 +221,7 @@ function App() {
     try { localStorage.setItem(key, value) } catch { setError('Connection settings could not be saved') }
   }
 
-  return <div className="app">
+  return <div className={currentView === 'generator' ? 'app creating' : 'app'}>
     <header className="app-header">
       <div className="brand"><span className="brand-symbol" aria-hidden="true">◒</span><h1>Peel</h1><span className="subtitle">Creative studio</span></div>
       <button className="connection-button" onClick={() => setShowSettings(true)}><span className={`connection-dot ${apiKey ? 'ready' : ''}`} />{apiKey ? 'API key configured' : 'Connect OpenRouter'}<span>Settings</span></button>
@@ -212,28 +233,43 @@ function App() {
         </button>)}
       </nav>
       {error && <div className="error-message" role="alert">{error}<button aria-label="Dismiss error" onClick={() => setError(null)}>×</button></div>}
-      {currentView === 'generator' && <main className="main-content">
+      {currentView === 'generator' && <main className={historyCollapsed ? 'main-content compact-history' : 'main-content'}>
         <aside className="left-panel">
-          <div className="workspace-heading"><span className="eyebrow">YOUR NEXT IDEA</span><h2>Make something new.</h2><p>Describe it. Add references. Explore the result.</p></div>
-          <div className="generate-section"><label className="generation-count" htmlFor="generation-count">Generations<select id="generation-count" value={generationCount} onChange={event => setGenerationCount(Number(event.target.value))}>{[1, 2, 3, 4].map(count => <option key={count} value={count}>{count}</option>)}</select></label><button onClick={() => handleGenerate()} disabled={loading || !prompt.trim() || uploadedImages.some(image => !image.preview)} className="generate-button">{loading ? `Generating ${pendingCount}…` : generationCount === 1 ? 'Generate image' : `Generate ${generationCount} images`}<span aria-hidden="true">↗</span></button>
-            {loading && <button onClick={() => requests.current.forEach(controller => controller.abort())}>Cancel all requests</button>}
+          <SettingsPanel settings={settings} onChange={setSettings} apiKey={apiKey}>
+            <JSONEditor value={prompt} onChange={setPrompt}
+              undo={edits.index > 0 ? () => setEdits({ ...edits, index: edits.index - 1 }) : null}
+              redo={edits.index < edits.values.length - 1 ? () => setEdits({ ...edits, index: edits.index + 1 }) : null} />
+            <ImageUpload maxImages={MAX_REFERENCE_IMAGES} onImageUpload={handleImageUpload} uploadedImages={uploadedImages}
+              onChange={setUploadedImages} onLibrary={() => navigate('gallery')}
+              onClear={index => setUploadedImages(prev => prev.filter((_, i) => i !== index))} />
+          </SettingsPanel>
+          <div className="generate-section">
+            <div className="batch-buttons">Images {[1,2,3,4].map(n => <button key={n} aria-pressed={generationCount === n} onClick={() => setGenerationCount(n)}>{n}</button>)}</div>
+            <button onClick={() => handleGenerate()} disabled={!prompt.trim() || uploadedImages.some(image => !image.preview)} className="generate-button">
+              {runningCount >= concurrency ? 'Queue' : 'Generate'} {generationCount === 1 ? 'image' : generationCount + ' images'}<kbd>Ctrl ↵</kbd>
+            </button>
+            {busy && <div className="queue-summary">
+              <span role="status">{runningCount} running · {queuedCount} queued</span>
+              <button onClick={queue.cancelAll}>Cancel all</button>
+            </div>}
           </div>
-          <JSONEditor value={prompt} onChange={setPrompt} />
-          <ImageUpload onImageUpload={handleImageUpload} uploadedImages={uploadedImages} onClear={index => setUploadedImages(prev => prev.filter((_, i) => i !== index))} />
-          <SettingsPanel settings={settings} onChange={setSettings} apiKey={apiKey} />
         </aside>
         <section className="right-panel" aria-label="Image workspace">
-          <ImageDisplay generatedImage={activeGeneration?.result} loading={activeGeneration?.status === 'pending'} generation={activeGeneration} onSave={handleSaveImage}
-            generations={activeGroup} onSelect={setActiveGeneration} onGenerateAdditional={() => handleGenerate(true)} canGenerateAdditional={activeGroup.length < MAX_GENERATIONS && pendingCount < MAX_GENERATIONS}
+          <ImageDisplay onCancel={queue.cancel} onWorkflow={() => handleImportImage({ imageUrl: activeGeneration.result.url }, true)}
+            onRetry={() => handleGenerate(false, activeGeneration)} generatedImage={activeGeneration?.result} loading={activeGeneration?.status === 'pending'} generation={activeGeneration} onSave={handleSaveImage}
+            generations={activeGroup} onSelect={setActiveGeneration} onGenerateAdditional={() => handleGenerate(true)} canGenerateAdditional={activeGroup.length < MAX_GENERATIONS}
             onImport={() => handleImportImage({ id: activeGeneration.id, imageUrl: activeGeneration.result.url })} onRestore={() => restoreGeneration(activeGeneration)}
             onAnimate={() => animateImage(activeGeneration.result.url, 'Generated image')} />
-          <GenerationHistory records={history} selectedId={activeGeneration?.id} onSelect={setActiveGeneration} onRestore={restoreGeneration} />
         </section>
+        <GenerationHistory onCancel={queue.cancel} records={history} selectedId={activeGeneration?.id} onSelect={setActiveGeneration} onRestore={restoreGeneration}
+          onImport={record => handleImportImage({ id: record.id, imageUrl: record.result.url })}
+          onRetry={record => handleGenerate(false, record)} libraryVersion={libraryVersion}
+          collapsed={historyCollapsed} onToggle={() => setHistoryCollapsed(!historyCollapsed)} />
       </main>}
       {currentView === 'gallery' && <Gallery onImport={handleImportImage} onAnimate={image => animateImage(image.imageUrl, image.title || 'Library image')} onNewPost={setSelectedImageForPost} refreshTrigger={libraryVersion} onChange={() => setLibraryVersion(version => version + 1)} />}
       {currentView === 'feed' && <Feed onUsernameClick={username => { setProfileUsername(username); setCurrentView('profile') }} refreshTrigger={libraryVersion} />}
       {currentView === 'profile' && <Profile username={profileUsername} onBack={() => navigate('feed')} />}
-      <div hidden={currentView !== 'workflow'}>{workflowVisited && <PoseWorkflow active={currentView === 'workflow'} apiKey={apiKey} apiUrl={apiUrl} settings={settings} onSettings={setSettings} history={history} onRecord={recordHistory} onConnect={() => setShowSettings(true)} onLibraryChange={() => setLibraryVersion(version => version + 1)} />}</div>
+      <div hidden={currentView !== 'workflow'}>{workflowVisited && <PoseWorkflow incomingOutfit={incomingOutfit} onConsumeOutfit={() => setIncomingOutfit(null)} active={currentView === 'workflow'} apiKey={apiKey} apiUrl={apiUrl} settings={settings} onSettings={setSettings} history={history} onRecord={recordHistory} onConnect={() => setShowSettings(true)} onLibraryChange={() => setLibraryVersion(version => version + 1)} />}</div>
       <div hidden={currentView !== 'video-editor'}>{videoVisited && <VideoEditor />}</div>
       <div hidden={currentView !== 'video-generation'}>{videoGenerationVisited && <VideoGeneration apiKey={apiKey} source={videoSource} onSource={setVideoSource} onConnect={() => setShowSettings(true)} />}</div>
       {selectedImageForPost && <PostModal image={selectedImageForPost} onClose={() => setSelectedImageForPost(null)} onCreatePost={handleCreatePost} />}
@@ -242,6 +278,17 @@ function App() {
     {showSettings && <Dialog title="Connection settings" onClose={() => setShowSettings(false)}>
       <p className="muted">Your key is stored in this browser and sent to the selected endpoint when you generate.</p>
       <label className="field-label" htmlFor="api-key">OpenRouter API key</label><input id="api-key" type="password" value={apiKey} autoComplete="off" onChange={e => changeCredential('openRouterApiKey', e.target.value, setApiKey)} placeholder="Enter your API key" />
+      <label className="field-label" htmlFor="create-concurrency">Simultaneous images in Create</label>
+      <select id="create-concurrency" value={concurrency} onChange={event => {
+        const limit = concurrencyLimit(event.target.value)
+        queue.setLimit(limit)
+        setConcurrency(limit)
+        try { localStorage.setItem('createConcurrency', String(limit)) }
+        catch { setError('The concurrency limit could not be saved.') }
+      }}>
+        {Array.from({ length: MAX_CONCURRENCY }, (_, i) => <option key={i} value={i+1}>{i+1}</option>)}
+      </select>
+      <p className="muted">Extra images wait in order. Lowering the limit lets current requests finish. Keep this tab open while jobs run.</p>
       <details className="advanced-settings"><summary>Advanced connection</summary><label className="field-label" htmlFor="api-url">API endpoint</label><input id="api-url" type="url" value={apiUrl} onChange={e => changeCredential('openRouterApiUrl', e.target.value, setApiUrl)} placeholder="https://openrouter.ai/api/v1/images" /><p className="muted">Only use an endpoint you trust; it receives your API key and reference images.</p></details>
       <button className="generate-button" onClick={() => setShowSettings(false)}>Done</button>
     </Dialog>}

@@ -1,34 +1,82 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { favoriteIds } from '../services/gallery'
+import { imageFilename } from '../services/imageFilename'
+import Dialog from './Dialog'
 
-const PAGE_SIZE = 50
+function RunState({ record }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (record.status !== 'pending') return
+    setNow(Date.now())
+    const interval = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(interval)
+  }, [record.status])
+  const elapsed = Math.max(0, Math.floor((now - Date.parse(record.startedAt || record.timestamp)) / 1000))
+  return <span className="run-state">{record.status === 'pending' ? 'Running · ' + elapsed + 's' : record.status}</span>
+}
 
-export default function GenerationHistory({ records, selectedId, onSelect, onRestore }) {
-  const [requestedPage, setPage] = useState(0)
-  const listRef = useRef(null)
-  const pageCount = Math.max(1, Math.ceil(records.length / PAGE_SIZE))
-  const page = Math.min(requestedPage, pageCount - 1)
-  const start = page * PAGE_SIZE
-  const visibleRecords = records.slice(start, start + PAGE_SIZE)
+export default function GenerationHistory({ records, selectedId, onSelect, onRestore, onImport, onRetry, onCancel, collapsed, onToggle, libraryVersion }) {
+  const [filter, setFilter] = useState('all')
+  const [favorites, setFavorites] = useState(new Set())
+  const [limit, setLimit] = useState(50)
+  const [menu, setMenu] = useState(null)
+  useEffect(() => {
+    if (filter !== 'favorites') return
+    let current = true
+    favoriteIds().then(ids => { if (current) setFavorites(ids) }).catch(() => setFilter('all'))
+    return () => { current = false }
+  }, [libraryVersion, filter])
 
-  useEffect(() => { setPage(current => Math.min(current, pageCount - 1)) }, [pageCount])
-  useEffect(() => { if (listRef.current) listRef.current.scrollTop = 0 }, [page])
+  const groups = new Map()
+  for (const record of records) {
+    if (filter === 'favorites' && !favorites.has(record.id)) continue
+    if (filter === 'completed' && !record.result) continue
+    const active = ['pending', 'queued'].includes(record.status)
+    if (filter === 'failed' && (record.result || active)) continue
+    if (filter === 'active' && !active) continue
+    const id = record.groupId || record.id
+    if (!groups.has(id)) groups.set(id, [])
+    groups.get(id).push(record)
+  }
 
-  return <section className="history-panel" aria-labelledby="history-title">
-    <div className="section-heading"><h2 id="history-title">Recent generations</h2><span>{records.length} runs</span></div>
-    {!records.length ? <p className="muted">Your generations are saved here automatically, including their original inputs.</p> :
-      <div className="history-list" ref={listRef}>{visibleRecords.map(record => <article key={record.id} className={`history-card ${selectedId === record.id ? 'selected' : ''}`}>
-        <button className="history-preview" onClick={() => onSelect(record)} aria-label={`View generation: ${record.prompt}`}>
-          {record.result ? <img loading="lazy" src={record.result.url} alt="" /> : <span>{record.status}</span>}
-        </button>
-        <div className="history-info"><p title={record.prompt}>{record.prompt}</p><small>{record.settings.model.split('/').pop()} · {new Date(record.timestamp).toLocaleString()}</small>
-          {record.error && <small className="history-error">{record.error}</small>}
-          <button onClick={() => onRestore(record)}>Restore inputs</button>
-        </div>
-      </article>)}</div>}
-    {records.length > PAGE_SIZE && <nav className="history-pagination" aria-label="Generation history pages">
-      <button onClick={() => setPage(page - 1)} disabled={page === 0}>Previous</button>
-      <span aria-live="polite">Showing {start + 1}–{Math.min(start + PAGE_SIZE, records.length)} of {records.length}</span>
-      <button onClick={() => setPage(page + 1)} disabled={page === pageCount - 1}>Next</button>
-    </nav>}
-  </section>
+  return <aside className="filmstrip" aria-label="Generation history">
+    <button className="rail-toggle" onClick={onToggle} aria-expanded={!collapsed} title="Toggle history">{collapsed ? '↶' : 'History  ›'}</button>
+    {!collapsed && <>
+      <select aria-label="Filter history" value={filter} onChange={e => { setFilter(e.target.value); setLimit(50) }}>
+        <option value="all">All runs</option><option value="active">In progress</option><option value="favorites">Favorites</option>
+        <option value="completed">Success</option><option value="failed">Unsuccessful</option>
+      </select>
+      <div className="film-list">
+        {!groups.size && <p className="muted">{records.length ? 'No matches' : 'Runs appear here'}</p>}
+        {[...groups].slice(0, limit).map(([id, group]) => <div className="film-group" key={id}>
+          {group.sort((a,b) => a.groupIndex - b.groupIndex).map(record =>
+            <div key={record.id} className="film-item">
+              <button className="history-preview" aria-pressed={selectedId === record.id}
+                title={record.prompt + '\n' + record.settings.model + '\n' + new Date(record.timestamp).toLocaleString()}
+                onClick={() => onSelect(record)} onContextMenu={e => { e.preventDefault(); setMenu(record) }}>
+                {record.result ? <img loading="lazy" src={record.result.url} alt={record.prompt}/> : <>
+                  <span className="run-prompt">{record.prompt}</span>
+                  <RunState record={record} />
+                </>}
+              </button>
+              {record.result ? <button className="film-more" aria-label="Generation actions" onClick={() => setMenu(record)}>•••</button>
+                : ['pending', 'queued'].includes(record.status)
+                  ? !record.workflowId && <button aria-label={'Cancel ' + record.prompt} onClick={() => onCancel(record.id)}>Cancel</button>
+                  : <button onClick={() => onRetry(record)}>Retry</button>}
+            </div>)}
+        </div>)}
+        {groups.size > limit && <button onClick={() => setLimit(limit + 50)}>More</button>}
+      </div>
+    </>}
+    {menu && <Dialog title="Generation actions" onClose={() => setMenu(null)}>
+      <p className="muted">{menu.prompt}</p>
+      <div className="image-actions">
+        <button onClick={() => { onRestore(menu); setMenu(null) }}>Restore inputs</button>
+        {menu.result && <>
+          <button onClick={() => { onImport(menu); setMenu(null) }}>Use as reference</button>
+          <a className="download-button" href={menu.result.url} download={imageFilename(menu)}>Download</a>
+        </>}
+      </div>
+    </Dialog>}
+  </aside>
 }

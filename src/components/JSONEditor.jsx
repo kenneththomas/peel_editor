@@ -4,35 +4,27 @@ import Dialog from './Dialog'
 import { savePrompt, getSavedPrompts, deletePrompt } from '../services/prompts'
 import './JSONEditor.css'
 
-function JSONEditor({ value, onChange }) {
-  const [isValidJSON, setIsValidJSON] = useState(true)
-  const [jsonError, setJsonError] = useState(null)
-  const [viewMode, setViewMode] = useState('editor') // 'editor' or 'form'
-  const [parsedJSON, setParsedJSON] = useState(null)
+function JSONEditor({ value, onChange, undo, redo }) {
+  const [viewMode, setViewMode] = useState('text')
+  const [expanded, setExpanded] = useState(false)
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    if (!expanded) return
+    const close = e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setExpanded(false) }
+    document.addEventListener('keydown', close)
+    return () => document.removeEventListener('keydown', close)
+  }, [expanded])
   const [showSaveModal, setShowSaveModal] = useState(false)
   const [showLoadMenu, setShowLoadMenu] = useState(false)
   const [savePromptName, setSavePromptName] = useState('')
   const [savedPrompts, setSavedPrompts] = useState([])
 
-  useEffect(() => {
-    if (!value || !value.trim() || !/^[\[{]/.test(value.trim())) {
-      setIsValidJSON(true)
-      setJsonError(null)
-      setParsedJSON(null)
-      return
-    }
-
-    try {
-      const parsed = JSON.parse(value)
-      setIsValidJSON(true)
-      setJsonError(null)
-      setParsedJSON(parsed)
-    } catch (e) {
-      setIsValidJSON(false)
-      setJsonError(e.message)
-      setParsedJSON(null)
-    }
-  }, [value])
+  let parsedJSON = null
+  let jsonError = null
+  if (value.trim().startsWith('{') || value.trim().startsWith('[')) {
+    try { parsedJSON = JSON.parse(value) }
+    catch (error) { jsonError = error.message }
+  }
 
   // Load saved prompts when component mounts or when menu is shown
   useEffect(() => {
@@ -211,9 +203,9 @@ function JSONEditor({ value, onChange }) {
                 <span className="json-key">{key}:</span>
                 <div className="json-value-wrapper">
                   {typeof val === 'object' && val !== null && !Array.isArray(val) ? (
-                    <div className="json-nested-object">
+                    <details open className="json-nested-object"><summary>Fields</summary>
                       {renderJSONForm(val, currentPath)}
-                    </div>
+                    </details>
                   ) : (
                     renderJSONForm(val, currentPath)
                   )}
@@ -228,30 +220,22 @@ function JSONEditor({ value, onChange }) {
     return <span>{String(obj)}</span>
   }
 
-  const isJSONLike = value && (value.trim().startsWith('{') || value.trim().startsWith('['))
-  const canShowForm = isValidJSON && isJSONLike && parsedJSON && typeof parsedJSON === 'object'
+  const canShowForm = parsedJSON !== null
 
   return (
-    <div className="json-editor-container">
+    <div className={expanded ? "json-editor-container enlarged" : "json-editor-container"}>
       <div className="json-editor-header">
         <h2>Prompt</h2>
         <div className="header-actions">
-          {canShowForm && (
-            <div className="view-toggle">
-              <button
-                className={`toggle-button ${viewMode === 'editor' ? 'active' : ''}`}
-                onClick={() => setViewMode('editor')}
-              >
-                Editor
-              </button>
-              <button
-                className={`toggle-button ${viewMode === 'form' ? 'active' : ''}`}
-                onClick={() => setViewMode('form')}
-              >
-                Form View
-              </button>
-            </div>
-          )}
+          <button aria-label="Undo prompt edit" title="Undo prompt edit" disabled={!undo} onClick={undo}>↶</button>
+          <button aria-label="Redo prompt edit" title="Redo prompt edit" disabled={!redo} onClick={redo}>↷</button>
+          <button onClick={() => setExpanded(!expanded)}>{expanded ? 'Collapse' : 'Expand'}</button>
+        </div>
+      </div>
+      <div className="header-actions prompt-modes">
+          {['text', 'json', 'form'].map(mode => <button key={mode} aria-pressed={viewMode === mode}
+            disabled={mode === 'form' && !canShowForm} title={mode === 'form' ? 'Edit a valid JSON object or array' : undefined}
+            onClick={() => setViewMode(mode)}>{{text:'Text', json:'JSON', form:'Form'}[mode]}</button>)}
           <div className="prompt-actions">
             <button onClick={handleSavePrompt} className="save-prompt-button">
               Save
@@ -261,14 +245,15 @@ function JSONEditor({ value, onChange }) {
                 onClick={() => setShowLoadMenu(!showLoadMenu)} 
                 className="load-prompt-button"
               >
-                Presets
+                Saved
               </button>
               {showLoadMenu && (
                 <div className="prompts-dropdown">
+                  <input type="search" placeholder="Search prompts" value={query} onChange={e => setQuery(e.target.value)} />
                   {savedPrompts.length === 0 ? (
                     <div className="prompt-dropdown-empty">No saved prompts</div>
                   ) : (
-                    savedPrompts.map((prompt) => (
+                    savedPrompts.filter(p => (p.name + " " + p.text).toLowerCase().includes(query.toLowerCase())).map((prompt) => (
                       <div
                         key={prompt.id}
                         className="prompt-dropdown-item"
@@ -294,19 +279,13 @@ function JSONEditor({ value, onChange }) {
               )}
             </div>
           </div>
-          {isJSONLike && (
-            <button onClick={formatJSON} className="format-button">
-              Format JSON
-            </button>
-          )}
-        </div>
+          {viewMode === 'json' && canShowForm && <button onClick={formatJSON}>Format</button>}
       </div>
-      
-      {viewMode === 'editor' || !canShowForm ? (
+      {viewMode !== 'form' || !canShowForm ? (
         <div className="editor-wrapper">
-          {isJSONLike ? (
+          {viewMode === 'json' ? (
             <Editor
-              height="280px"
+              height={expanded ? "65dvh" : "280px"}
               defaultLanguage="json"
               value={value}
               onChange={handleEditorChange}
@@ -330,22 +309,11 @@ function JSONEditor({ value, onChange }) {
         </div>
       )}
 
-      {!isValidJSON && jsonError && (
+      {viewMode === 'json' && jsonError && (
         <div className="json-error">
-          <strong>JSON Error:</strong> {jsonError}
+          <strong>Will send as plain text.</strong> {jsonError}
         </div>
       )}
-
-      {isValidJSON && isJSONLike && (
-        <div className="json-valid">
-          ✓ Valid JSON format
-        </div>
-      )}
-
-      <div className="prompt-hint">
-        <p>Enter your prompt here. If it starts with <code>{'{'}</code> or <code>[</code>, it will be treated as JSON and highlighted.</p>
-        <p>You can also use plain text prompts for simple generation.</p>
-      </div>
 
       {/* Save Prompt Modal */}
       {showSaveModal && (

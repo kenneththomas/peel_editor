@@ -2,24 +2,19 @@ import { useCallback, useEffect } from 'react'
 import { useDropzone } from 'react-dropzone'
 import './ImageUpload.css'
 
-function ImageUpload({ onImageUpload, uploadedImages, onClear }) {
+function ImageUpload({ onImageUpload, uploadedImages, onClear, onChange, onLibrary, maxImages = 2 }) {
+  const imageCount = uploadedImages.length
+  const remaining = Math.max(0, maxImages - imageCount)
   const onDrop = useCallback((acceptedFiles) => {
-    if (acceptedFiles.length > 0) {
-      // Handle up to 2 files
-      const filesToUpload = acceptedFiles.slice(0, 2)
-      const currentCount = uploadedImages?.length || 0
-      
-      filesToUpload.forEach((file, relativeIndex) => {
-        const targetIndex = currentCount + relativeIndex
-        if (targetIndex < 2) {
-          onImageUpload(file, targetIndex)
-        }
-      })
+    for (const file of acceptedFiles.slice(0, remaining)) {
+      onImageUpload(file)
     }
-  }, [onImageUpload, uploadedImages])
+  }, [onImageUpload, remaining])
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
+    noClick: remaining === 0,
+    noKeyboard: remaining === 0,
     accept: {
       'image/*': ['.png', '.jpg', '.jpeg', '.gif', '.webp']
     },
@@ -35,35 +30,55 @@ function ImageUpload({ onImageUpload, uploadedImages, onClear }) {
         .filter(Boolean)
       const imageFiles = (clipboardFiles.length > 0 ? clipboardFiles : itemFiles)
         .filter((file) => file.type.startsWith('image/'))
-      if (imageFiles.length === 0) return
+      if (imageFiles.length === 0 || remaining === 0) return
 
       event.preventDefault()
-      let imageIndex = uploadedImages?.length || 0
-      for (const file of imageFiles) {
-        if (imageIndex >= 2) break
-        onImageUpload(file, imageIndex)
-        imageIndex += 1
-      }
+      onDrop(imageFiles)
     }
 
     // Listen on the document so pasting works even when the dropzone itself
     // does not have keyboard focus (for example after copying a screenshot).
     document.addEventListener('paste', handlePaste)
     return () => document.removeEventListener('paste', handlePaste)
-  }, [onImageUpload, uploadedImages])
+  }, [onDrop, remaining])
 
-  const hasImages = uploadedImages && uploadedImages.length > 0
-  const hasTwoImages = uploadedImages && uploadedImages.length === 2
+  if (onChange) return <div className="reference-section">
+    <div className="reference-heading"><h2>References · {imageCount}/{maxImages}</h2>
+      <button disabled={!remaining} onClick={onLibrary}>Library</button>
+    </div>
+    <div className="reference-strip">
+      {uploadedImages.map((image, index) => <div key={image.id} className="reference-tile"
+        draggable onDragStart={e => e.dataTransfer.setData('application/x-peel-id', image.id)}
+        onDragOver={e => e.preventDefault()} onDrop={e => {
+          const id = e.dataTransfer.getData('application/x-peel-id')
+          const from = uploadedImages.findIndex(item => item.id === id)
+          if (from < 0) return
+          e.preventDefault()
+          const next = [...uploadedImages]
+          next.splice(index, 0, ...next.splice(from, 1))
+          onChange(next)
+        }}>
+        {image.preview && <img draggable={false} src={image.preview} alt={'Reference ' + (index + 1)} />}
+        <span>{index + 1}</span>
+        <button aria-label={'Remove reference ' + (index + 1)} onClick={() => onClear(index)}>×</button>
+        <input aria-label={'Label for reference ' + (index + 1)} placeholder="Label" value={image.label || ''}
+          onChange={e => onChange(uploadedImages.map(item => item === image ? { ...item, label: e.target.value } : item))} />
+      </div>)}
+      {remaining > 0 && <div {...getRootProps()} className={'dropzone' + (isDragActive ? ' active' : '')}>
+        <input {...getInputProps()} />{imageCount ? '+' : '+  Drop, paste or choose images'}
+      </div>}
+    </div>
+  </div>
 
   return (
     <div className="image-upload-container">
-      <h2>Input Images {hasTwoImages ? '(2/2)' : hasImages ? '(1/2)' : ''}</h2>
+      <h2>Input Images {imageCount > 0 && `(${imageCount}/${maxImages})`}</h2>
       <div
         {...getRootProps()}
-        className={`dropzone ${isDragActive ? 'active' : ''} ${hasTwoImages ? 'has-two-images' : ''}`}
+        className={`dropzone ${isDragActive && remaining > 0 ? 'active' : ''} ${imageCount > 1 ? 'has-multiple-images' : ''} ${remaining === 0 ? 'full' : ''}`}
       >
         <input {...getInputProps()} />
-        {hasImages ? (
+        {imageCount > 0 ? (
           <div className="images-preview-container">
             {uploadedImages.map((img, index) => (
               <div key={index} className="image-preview-item">
@@ -86,9 +101,9 @@ function ImageUpload({ onImageUpload, uploadedImages, onClear }) {
                 </div>
               </div>
             ))}
-            {!hasTwoImages && (
+            {remaining > 0 && (
               <div className="dropzone-text-more">
-                <p>Drop another image or click to select (2/2)</p>
+                <p>Drop or select {remaining === 1 ? 'one more image' : `up to ${remaining} more images`}</p>
               </div>
             )}
           </div>
@@ -97,7 +112,7 @@ function ImageUpload({ onImageUpload, uploadedImages, onClear }) {
             <p className="dropzone-text">
               {isDragActive
                 ? 'Drop the images here...'
-                : 'Drag & drop up to 2 images, paste from clipboard, or click to select'}
+                : `Drag & drop up to ${maxImages} images, paste from clipboard, or click to select`}
             </p>
           </div>
         )}

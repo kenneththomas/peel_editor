@@ -4,8 +4,9 @@ A modern web UI frontend for image generation through OpenRouter, specializing i
 
 ## Workspace
 
-Peel has a two-column creation workspace with a large image canvas, compact generation controls, and connection settings behind the header's Settings button. A shared dark theme uses a warm accent across Create, Library, Feed, and Video.
+Create has a prompt panel, image preview and collapsible history. Use Ctrl+Enter (Cmd+Enter on Mac) to generate, arrow keys to browse a batch, and Escape to leave fullscreen. Grid shows a batch side by side. Compare reveals an original reference over the result. Send to Workflow selects the result as an outfit for poses. Reference labels are local notes.
 
+- **Simultaneous Create requests** run up to four images at once by default. Settings lets you select 1–8 per browser tab. Each submission snapshots its own inputs, and extra images wait in submission order. Use History → In progress to select or cancel one image, or Cancel all to stop all Create jobs. Lowering the limit leaves active requests running. Switching views keeps the queue alive. Reloading leaves unfinished images in history as interrupted for manual retry. Workflow uses its own limit.
 - **Generation history** saves each submitted prompt, model, seed, and reference images before generation starts. Successful results are downloaded into IndexedDB as image blobs. History includes failed, cancelled, and interrupted runs; restore inputs to retry a run or use its image as a reference.
 - **Workflow** is a separate tab for reference → outfit → poses. Upload the original person references, generate outfit candidates, and choose **Use for poses** on a result. Add pose prompts with 1–4 images each, then run one pose or all checked poses. Each pose uses the chosen outfit image. Changing the choice flags older results without rerunning them. **Generate another** and **Retry unsuccessful** reuse the attempt’s original inputs; the Run buttons use the current prompt, settings, and chosen reference. The chain saves automatically in this browser, runs at most two requests at once, and continues when switching tabs. Earlier attempts remain available for preview, download, or saving to Library.
 - **Library** supports titles, collections, comma-separated tags, favorites, search, sorting, multi-image import, and undo for the most recent removal. Saving a generation again updates the same library asset while preserving its organization.
@@ -55,7 +56,7 @@ npm run build
 2. **Upload Image** (optional): Drag, drop, paste, or click to upload an image
 3. **Enter Prompt**: 
    - Use plain text for simple prompts
-   - Use JSON format for structured prompts (automatically highlighted)
+   - Optionally select JSON for highlighting or Form to edit valid structured prompts
 4. **Generate**: Click the "Generate Image" button
 5. **Download**: Save your generated image
 
@@ -63,7 +64,7 @@ Generation defaults to `bytedance-seed/seedream-5-0-flash`. Select another avail
 
 ## JSON Prompt Format
 
-When your prompt starts with `{` or `[`, it will be treated as JSON and syntax-highlighted. Example:
+Text is the default editor. Brackets and braces never switch modes. Malformed JSON is sent unchanged as text in Create and Workflow. Valid objects and arrays retain structured handling, including the text field shortcut.
 
 ```json
 {

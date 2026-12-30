@@ -1,3 +1,4 @@
+import { generateImage } from '../src/services/api.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createGeneration, parsePrompt, createGenerationBatch, generationGroup } from '../src/services/generation.js'
@@ -17,10 +18,12 @@ test('generation inputs remain tied to the submitted prompt and settings', () =>
   assert.ok(generation.id)
 })
 
-test('plain text is accepted while malformed JSON is rejected', () => {
+test('malformed JSON and bracketed text are passed through verbatim', () => {
   assert.equal(parsePrompt('A portrait in soft light'), 'A portrait in soft light')
   assert.deepEqual(parsePrompt('{"text":"A portrait"}'), { text: 'A portrait' })
-  assert.throws(() => parsePrompt('{"text":'), SyntaxError)
+  for (const prompt of ['{"text":', '  [portrait] soft light  ', '{bad', '[1,]']) {
+    assert.equal(parsePrompt(prompt), prompt)
+  }
 })
 
 test('batches share original inputs and keep stable carousel order after out-of-order completion', () => {
@@ -45,4 +48,18 @@ test('failed and pending slots count toward the cap; legacy runs remain separate
   assert.equal(generationGroup(records, batch[0]).length, 4)
   assert.throws(() => createGenerationBatch(batch[0], 1, records), /up to 4/)
   for (const count of [0, 5, 1.5, NaN]) assert.throws(() => createGenerationBatch(legacy, count))
+})
+
+test('image request preserves malformed text and submitted size choices', async t => {
+  const settings = { model: 'example', seed: 0, resolution: '2K', aspect_ratio: '4:5' }
+  const prompt = '  {"text": "golden hour"  '
+  const record = createGeneration(prompt, settings)
+  settings.resolution = '1K'
+  let body
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    body = JSON.parse(options.body)
+    return Response.json({ data: [{ url: 'example' }] })
+  })
+  await generateImage('test', parsePrompt(record.prompt), [], record.settings, 'https://example.invalid')
+  assert.deepEqual(body, { model: 'example', seed: 0, resolution: '2K', aspect_ratio: '4:5', prompt, input_references: [] })
 })
